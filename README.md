@@ -47,4 +47,5 @@ Aangan Capital wants to proactively reach existing customers with a pre-targeted
 1. [Requirements](docs/requirements.md) – Functional and non-functional requirements.
 2. [Eligibility Rules](docs/eligibility-rules.md) – All seven eligibility questions, business rules, and routing logic.
 3. [System Architecture](docs/architecture.md) – Proposed Retell AI architecture, components, and call sequence.
-4. [Development Plan](docs/development-plan.md) – Phased implementation roadmap.
+4. [Conversation Flow](docs/conversation-flow.md) – End-to-end call lifecycle, condition priorities, state transition table, outcomes, and example dialogues.
+5. [Development Plan](docs/development-plan.md) – Phased implementation roadmap.
