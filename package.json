@@ -1,0 +1,13 @@
+{
+  "name": "aangan-capital-voice-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deterministic eligibility engine, conversation state manager, and Retell AI specifications for the Aangan Capital Loan Against Property Voice Agent.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "scripts": {
+    "test": "node --import ./tests/ts-loader.mjs --test tests/*.test.ts"
+  }
+}
