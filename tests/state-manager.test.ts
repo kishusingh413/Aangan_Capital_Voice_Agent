@@ -399,4 +399,72 @@ describe('Conversation State Manager', () => {
     assert.equal(dropped.qualificationOutcome.outcomeCode, 'INCOMPLETE_DROPPED');
     assert.equal(dropped.currentStage, 'END_INCOMPLETE_DROPPED');
   });
+
+  it('prevents premature qualification before identity confirmation and clears auto-transfer on Q3 correction', () => {
+    // 1. All 8 fields supplied while identityStatus is still 'unverified' must stay 'in_progress'
+    let unverifiedState = initializeConversationState({
+      callId: 'CALL_TEST_010',
+      customer: UNVERIFIED_CUSTOMER,
+      initialAnswers: {
+        propertyType: 'residential',
+        ownershipStatus: 'sole',
+        documentAvailability: 'available',
+        loanAmount: makeLoanAmount(5_000_000),
+        occupation: 'salaried',
+        incomeMode: 'bank_account',
+        propertyMarketValue: makeMarketValue(10_000_000),
+        loanTenure: makeLoanTenure(10),
+      },
+      nowIso: FIXED_NOW_ISO,
+    });
+
+    assert.equal(unverifiedState.qualificationStatus, 'in_progress');
+    assert.equal(unverifiedState.qualificationOutcome.outcomeCode, null);
+    assert.equal(
+      canProceedWithQualification(unverifiedState).canProceedToFinalQualification,
+      false,
+    );
+    assert.equal(determineNextQuestion(unverifiedState).action, 'verify_identity');
+
+    // Confirming identity immediately transitions to qualified
+    unverifiedState = updateCustomerInfo(
+      unverifiedState,
+      { identityStatus: 'confirmed' },
+      FIXED_NOW_ISO,
+    );
+    assert.equal(unverifiedState.qualificationStatus, 'qualified');
+    assert.equal(
+      unverifiedState.qualificationOutcome.outcomeCode,
+      'QUALIFIED_CALLBACK',
+    );
+    assert.equal(
+      canProceedWithQualification(unverifiedState).canProceedToFinalQualification,
+      true,
+    );
+
+    // 2. Q3 answered as held_by_existing_lender then corrected to available reverts transfer routing
+    let docState = initializeConversationState({
+      callId: 'CALL_TEST_011',
+      customer: VERIFIED_CUSTOMER_EN,
+      nowIso: FIXED_NOW_ISO,
+    });
+    docState = applyUtteranceUpdate(docState, {
+      utteranceText: 'Documents are with a bank.',
+      extractedAnswers: { documentAvailability: 'held_by_existing_lender' },
+      nowIso: FIXED_NOW_ISO,
+    }).state;
+    assert.equal(docState.qualificationOutcome.outcomeCode, 'ROUTE_LOAN_TRANSFER');
+
+    docState = correctEligibilityAnswer(
+      docState,
+      'documentAvailability',
+      'available',
+      { nowIso: FIXED_NOW_ISO },
+    ).state;
+    assert.equal(docState.qualificationStatus, 'in_progress');
+    assert.equal(docState.qualificationOutcome.outcomeCode, null);
+    assert.equal(docState.loanTransferContext, null);
+    assert.equal(docState.loanCategory, 'fresh_lap');
+    assert.equal(docState.callbackDetails, null);
+  });
 });

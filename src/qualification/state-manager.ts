@@ -1317,7 +1317,27 @@ export function syncConversationOutcome(
     options.loanCategorySignal === 'loan_transfer';
   const hasLenderHeldDocs =
     state.collectedAnswers.documentAvailability === 'held_by_existing_lender';
-  const hasExplicitTransferContext = state.loanTransferContext !== null;
+  const transferWasOnlyFromLenderDocs =
+    state.loanTransferContext?.trigger === 'documents_with_existing_lender' &&
+    !hasLenderHeldDocs &&
+    !hasSignalTransfer;
+  const hasExplicitTransferContext =
+    state.loanTransferContext !== null && !transferWasOnlyFromLenderDocs;
+
+  const baseStateForFreshLap: ConversationState = transferWasOnlyFromLenderDocs
+    ? {
+        ...state,
+        loanCategory:
+          state.loanCategory === 'loan_transfer'
+            ? 'fresh_lap'
+            : state.loanCategory,
+        loanTransferContext: null,
+        callbackDetails:
+          state.callbackDetails?.callbackType === 'loan_transfer_specialist'
+            ? null
+            : state.callbackDetails,
+      }
+    : state;
 
   if (hasSignalTransfer || hasLenderHeldDocs || hasExplicitTransferContext) {
     const trigger = resolveLoanTransferTrigger(
@@ -1438,22 +1458,22 @@ export function syncConversationOutcome(
 
   // Evaluate deterministic LAP eligibility rules against current answers.
   const eligibility = evaluateEligibility({
-    answers: state.collectedAnswers,
-    loanCategory: state.loanCategory ?? 'fresh_lap',
-    loanTransferContext: state.loanTransferContext,
+    answers: baseStateForFreshLap.collectedAnswers,
+    loanCategory: baseStateForFreshLap.loanCategory ?? 'fresh_lap',
+    loanTransferContext: baseStateForFreshLap.loanTransferContext,
   });
 
   // P5: Hard disqualification on any answered checklist field.
   if (eligibility.status === 'disqualified') {
     const disqualificationCode = eligibility.disqualificationCodes[0] ?? null;
     const nextStage: ConversationStage =
-      state.currentStage === 'END_DISQUALIFIED'
+      baseStateForFreshLap.currentStage === 'END_DISQUALIFIED'
         ? 'END_DISQUALIFIED'
         : 'IMMEDIATE_DISQUALIFICATION';
 
     return {
-      ...state,
-      loanCategory: state.loanCategory ?? 'fresh_lap',
+      ...baseStateForFreshLap,
+      loanCategory: baseStateForFreshLap.loanCategory ?? 'fresh_lap',
       missingFields,
       currentStage: nextStage,
       qualificationStatus: 'disqualified',
@@ -1461,7 +1481,7 @@ export function syncConversationOutcome(
         status: 'disqualified',
         outcomeCode: disqualificationCode,
         disqualificationReason: disqualificationCode,
-        decidedAtStage: state.currentStage,
+        decidedAtStage: baseStateForFreshLap.currentStage,
         decidedAtIso: timestamp,
       },
       lastUpdatedAtIso: timestamp,
@@ -1471,21 +1491,22 @@ export function syncConversationOutcome(
   // Q6 Market value refusal / unable to estimate handling (clarify once, then incomplete).
   if (
     signals?.marketValueRefusedOrUnknown &&
-    state.collectedAnswers.propertyMarketValue === null
+    baseStateForFreshLap.collectedAnswers.propertyMarketValue === null
   ) {
-    if (state.marketValueClarificationCount >= 1) {
+    if (baseStateForFreshLap.marketValueClarificationCount >= 1) {
       return {
-        ...state,
-        loanCategory: state.loanCategory ?? 'fresh_lap',
+        ...baseStateForFreshLap,
+        loanCategory: baseStateForFreshLap.loanCategory ?? 'fresh_lap',
         missingFields,
-        marketValueClarificationCount: state.marketValueClarificationCount + 1,
+        marketValueClarificationCount:
+          baseStateForFreshLap.marketValueClarificationCount + 1,
         currentStage: 'END_INCOMPLETE_MARKET_VALUE',
         qualificationStatus: 'incomplete',
         qualificationOutcome: {
           status: 'incomplete',
           outcomeCode: 'INCOMPLETE_MARKET_VALUE',
           disqualificationReason: null,
-          decidedAtStage: state.currentStage,
+          decidedAtStage: baseStateForFreshLap.currentStage,
           decidedAtIso: timestamp,
         },
         lastUpdatedAtIso: timestamp,
@@ -1493,10 +1514,11 @@ export function syncConversationOutcome(
     }
 
     return {
-      ...state,
-      loanCategory: state.loanCategory ?? 'fresh_lap',
+      ...baseStateForFreshLap,
+      loanCategory: baseStateForFreshLap.loanCategory ?? 'fresh_lap',
       missingFields,
-      marketValueClarificationCount: state.marketValueClarificationCount + 1,
+      marketValueClarificationCount:
+        baseStateForFreshLap.marketValueClarificationCount + 1,
       currentStage: 'CLARIFY_MARKET_VALUE',
       qualificationStatus: 'in_progress',
       qualificationOutcome: {
@@ -1512,11 +1534,12 @@ export function syncConversationOutcome(
 
   // Sticky INCOMPLETE_MARKET_VALUE if already reached without a later valid valuation.
   if (
-    state.qualificationOutcome.outcomeCode === 'INCOMPLETE_MARKET_VALUE' &&
-    state.collectedAnswers.propertyMarketValue === null
+    baseStateForFreshLap.qualificationOutcome.outcomeCode ===
+      'INCOMPLETE_MARKET_VALUE' &&
+    baseStateForFreshLap.collectedAnswers.propertyMarketValue === null
   ) {
     return {
-      ...state,
+      ...baseStateForFreshLap,
       missingFields,
       currentStage: 'END_INCOMPLETE_MARKET_VALUE',
       qualificationStatus: 'incomplete',
@@ -1524,16 +1547,20 @@ export function syncConversationOutcome(
     };
   }
 
-  // All 8 mandatory fields clearly answered and passing deterministic rules.
-  if (eligibility.status === 'qualified' && missingFields.length === 0) {
+  // All 8 mandatory fields clearly answered, passing deterministic rules, AND identity confirmed.
+  if (
+    eligibility.status === 'qualified' &&
+    missingFields.length === 0 &&
+    baseStateForFreshLap.customer.identityStatus === 'confirmed'
+  ) {
     const nextStage: ConversationStage =
-      state.currentStage === 'FINAL_QUALIFICATION_AND_CALLBACK' ||
-      state.currentStage === 'END_QUALIFIED'
-        ? state.currentStage
+      baseStateForFreshLap.currentStage === 'FINAL_QUALIFICATION_AND_CALLBACK' ||
+      baseStateForFreshLap.currentStage === 'END_QUALIFIED'
+        ? baseStateForFreshLap.currentStage
         : 'BACKEND_ELIGIBILITY_VALIDATION';
 
     return {
-      ...state,
+      ...baseStateForFreshLap,
       loanCategory: 'fresh_lap',
       missingFields: [],
       currentStage: nextStage,
@@ -1543,24 +1570,25 @@ export function syncConversationOutcome(
         outcomeCode: 'QUALIFIED_CALLBACK',
         disqualificationReason: null,
         decidedAtStage:
-          state.qualificationOutcome.decidedAtStage ?? nextStage,
-        decidedAtIso: state.qualificationOutcome.decidedAtIso ?? timestamp,
+          baseStateForFreshLap.qualificationOutcome.decidedAtStage ?? nextStage,
+        decidedAtIso:
+          baseStateForFreshLap.qualificationOutcome.decidedAtIso ?? timestamp,
       },
       lastUpdatedAtIso: timestamp,
     };
   }
 
-  // Ongoing collection or negotiation (or reverted from disqualification after correction).
-  const nextStage = deriveActiveCollectionStage(state, eligibility);
+  // Ongoing collection or negotiation (or awaiting identity confirmation / reverted after correction).
+  const nextStage = deriveActiveCollectionStage(baseStateForFreshLap, eligibility);
   const resolvedLoanCategory: LoanCategory | null =
-    state.loanCategory ??
+    baseStateForFreshLap.loanCategory ??
     (options.loanCategorySignal === 'fresh_lap' ||
-    getAnsweredEligibilityFields(state.collectedAnswers).length > 0
+    getAnsweredEligibilityFields(baseStateForFreshLap.collectedAnswers).length > 0
       ? 'fresh_lap'
       : null);
 
   return {
-    ...state,
+    ...baseStateForFreshLap,
     loanCategory: resolvedLoanCategory,
     missingFields,
     currentStage: nextStage,

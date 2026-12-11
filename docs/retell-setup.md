@@ -41,7 +41,7 @@ This guide provides step-by-step instructions to configure, test, and inspect th
 ---
 
 ## 4. Insert the Master System Prompt
-Paste your master system prompt into Retell's **System Prompt** editor. Assemble it directly from the repository specifications without duplicating long reference tables:
+Paste the consolidated master system prompt from [master-prompt.md](../prompts/master-prompt.md) into Retell's **System Prompt** editor. It already combines the repository specifications without duplicating long reference tables:
 
 1. **Role & Offer Scope**: Existing-customer outbound LAP screening up to **₹75 lakh**, strictly enforcing the 7 questions and global loan transfer rule in [eligibility-rules.md](./eligibility-rules.md) with **zero invented criteria** (no CIBIL, LTV, age, minimum income, or geo cutoffs).
 2. **State Flow & Priority Hierarchy (`P1`–`P8`)**: Follow [conversation-flow.md](./conversation-flow.md) for non-linear multi-slot extraction, asking only unanswered questions, ₹75 lakh negotiation, 3–15 year tenure adjustment, and 1-retry market value clarification.
